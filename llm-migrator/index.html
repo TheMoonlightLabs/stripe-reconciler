@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChatGPT to OpenRouter / DeepSeek / Ollama — Zero-Upload Migrator</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --surface: #111827;
+      --surface-2: #1f2937;
+      --border: #2e3a4e;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #38bdf8;
+      --good: #34d399;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 60px; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end;
+      gap: 16px; margin-bottom: 22px; border-bottom: 1px solid var(--border); padding-bottom: 16px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.65rem; letter-spacing: -0.02em; }
+    .subtitle { margin: 0; color: var(--muted); font-size: 0.94rem; }
+    .badge {
+      background: rgba(56, 189, 248, 0.12); color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 999px;
+      padding: 4px 12px; font-size: 0.8rem; font-weight: 600;
+    }
+    .grid { display: grid; grid-template-columns: 380px 1fr; gap: 20px; align-items: start; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; }
+    .card h2 { margin: 0 0 12px; font-size: 1.02rem; }
+    textarea, select, input[type="file"] {
+      width: 100%; background: var(--surface-2); border: 1px solid var(--border);
+      color: var(--text); border-radius: 8px; padding: 9px 10px; font-size: 0.88rem;
+      margin-bottom: 12px;
+    }
+    textarea { min-height: 150px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    button {
+      background: var(--accent); color: #0b0f19; border: 0; border-radius: 8px;
+      padding: 8px 14px; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+    }
+    button.secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+    button:hover { opacity: 0.9; }
+    .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+    .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+    .kpi .label { font-size: 0.76rem; color: var(--muted); }
+    .kpi .val { font-size: 1.25rem; font-weight: 700; color: var(--good); }
+    pre {
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; overflow-x: auto; font-size: 0.82rem; max-height: 360px; white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>ChatGPT &amp; Custom GPTs &rarr; OpenRouter / DeepSeek / Ollama Migrator</h1>
+        <p class="subtitle">Escape Thinking-Mode credit walls &amp; API hikes. Convert <code>conversations.json</code> into clean Markdown &amp; local/open-model configs. 100% client-side.</p>
+      </div>
+      <span class="badge">Zero-Upload &bull; sig-019</span>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <h2>1. Load Export (<code>conversations.json</code>)</h2>
+        <input type="file" id="fileInput" accept=".json" />
+        <textarea id="jsonInput" placeholder="Or paste conversations.json here..."></textarea>
+        <div class="btn-row">
+          <button id="btnParse">Convert</button>
+          <button class="secondary" id="btnSample">Load Sample</button>
+        </div>
+
+        <h2>2. Target Format</h2>
+        <select id="targetFormat">
+          <option value="markdown">Clean Markdown Archive (.md)</option>
+          <option value="ollama">Ollama Modelfile (System Prompt)</option>
+          <option value="openrouter">OpenRouter / DeepSeek JSON Payload</option>
+        </select>
+        <div class="btn-row">
+          <button class="secondary" id="btnCopy">Copy Output</button>
+          <button class="secondary" id="btnDownload">Download File</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="kpis">
+          <div class="kpi"><div class="label">Conversations</div><div class="val" id="kConvs">0</div></div>
+          <div class="kpi"><div class="label">Messages</div><div class="val" id="kMsgs">0</div></div>
+          <div class="kpi"><div class="label">System Prompts</div><div class="val" id="kSys">0</div></div>
+        </div>
+        <div class="card">
+          <h2>Converted Output Preview</h2>
+          <pre id="outputPreview">Load or paste conversations.json to convert...</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SAMPLE = [
+      {
+        title: "Rust Async Architecture Review",
+        create_time: 1735200000,
+        mapping: {
+          "n1": { message: { author: { role: "system" }, content: { parts: ["You are a principal Rust systems architect. Prefer zero-copy parsing and explicit error types."] } } },
+          "n2": { message: { author: { role: "user" }, content: { parts: ["How should I structure backpressure in a tokio mpsc pipeline?"] } } },
+          "n3": { message: { author: { role: "assistant" }, content: { parts: ["Use bounded channels (`tokio::sync::mpsc::channel(cap)`) and `try_send` or `reserve().await` so producers naturally yield when downstream slows."] } } }
+        }
+      }
+    ];
+
+    let lastOutput = "";
+    let lastExt = "md";
+
+    function extractConversations(raw) {
+      const data = JSON.parse(raw);
+      const list = Array.isArray(data) ? data : [data];
+      return list.map(conv => {
+        const title = conv.title || "Untitled Conversation";
+        const msgs = [];
+        let systemPrompt = "";
+        const mapping = conv.mapping || {};
+        Object.values(mapping).forEach(node => {
+          const m = node && node.message;
+          if (!m || !m.author || !m.content || !Array.isArray(m.content.parts)) return;
+          const role = m.author.role;
+          const text = m.content.parts.filter(p => typeof p === "string").join("\n").trim();
+          if (!text) return;
+          if (role === "system") systemPrompt = text;
+          else if (role === "user" || role === "assistant") msgs.push({ role, text });
+        });
+        return { title, systemPrompt, msgs };
+      });
+    }
+
+    function render() {
+      const raw = document.getElementById("jsonInput").value.trim();
+      const preview = document.getElementById("outputPreview");
+      if (!raw) return;
+      try {
+        const convs = extractConversations(raw);
+        const fmt = document.getElementById("targetFormat").value;
+        let msgCount = 0, sysCount = 0;
+        convs.forEach(c => { msgCount += c.msgs.length; if (c.systemPrompt) sysCount++; });
+
+        document.getElementById("kConvs").textContent = String(convs.length);
+        document.getElementById("kMsgs").textContent = String(msgCount);
+        document.getElementById("kSys").textContent = String(sysCount);
+
+        if (fmt === "markdown") {
+          lastExt = "md";
+          lastOutput = convs.map(c => {
+            const lines = [`# ${c.title}`];
+            if (c.systemPrompt) lines.push(`\n> **System Prompt:** ${c.systemPrompt}`);
+            c.msgs.forEach(m => lines.push(`\n### ${m.role.toUpperCase()}\n${m.text}`));
+            return lines.join("\n");
+          }).join("\n\n---\n\n");
+        } else if (fmt === "ollama") {
+          lastExt = "Modelfile";
+          const firstSys = convs.find(c => c.systemPrompt)?.systemPrompt || "You are a helpful assistant.";
+          lastOutput = `FROM deepseek-r1:14b\nPARAMETER temperature 0.3\nSYSTEM """\n${firstSys}\n"""\n`;
+        } else {
+          lastExt = "json";
+          const c = convs[0] || { systemPrompt: "", msgs: [] };
+          const messages = [];
+          if (c.systemPrompt) messages.push({ role: "system", content: c.systemPrompt });
+          c.msgs.forEach(m => messages.push({ role: m.role, content: m.text }));
+          lastOutput = JSON.stringify({ model: "deepseek/deepseek-chat", messages }, null, 2);
+        }
+        preview.textContent = lastOutput;
+      } catch (err) {
+        preview.textContent = "Parse error: " + err.message;
+      }
+    }
+
+    document.getElementById("fileInput").addEventListener("change", e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => { document.getElementById("jsonInput").value = reader.result; render(); };
+      reader.readAsText(f);
+    });
+    document.getElementById("btnParse").addEventListener("click", render);
+    document.getElementById("targetFormat").addEventListener("change", render);
+    document.getElementById("btnSample").addEventListener("click", () => {
+      document.getElementById("jsonInput").value = JSON.stringify(SAMPLE, null, 2);
+      render();
+    });
+    document.getElementById("btnCopy").addEventListener("click", () => {
+      navigator.clipboard?.writeText(lastOutput);
+      const b = document.getElementById("btnCopy");
+      b.textContent = "Copied!";
+      setTimeout(() => b.textContent = "Copy Output", 1400);
+    });
+    document.getElementById("btnDownload").addEventListener("click", () => {
+      const blob = new Blob([lastOutput], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `migrated-export.${lastExt}`;
+      a.click();
+    });
+
+    document.getElementById("jsonInput").value = JSON.stringify(SAMPLE, null, 2);
+    render();
+  </script>
+</body>
+</html>
