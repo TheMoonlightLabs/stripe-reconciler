@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zero-Backend Stripe Payout &amp; Wire CSV Reconciler</title>
+  <style>
+    :root {
+      --bg: #0b0f19; --panel: #111827; --border: #1f2937; --text: #f3f4f6; --muted: #9ca3af;
+      --cyan: #38bdf8; --emerald: #10b981; --amber: #f59e0b; --rose: #f43f5e;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 18px; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 22px; }
+    .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    .pill { font-size: 12px; padding: 5px 12px; border-radius: 999px; background: rgba(16,185,129,0.14); color: var(--emerald); border: 1px solid rgba(16,185,129,0.3); }
+    .drop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
+    @media (max-width: 720px) { .drop-grid { grid-template-columns: 1fr; } }
+    .drop-box { background: var(--panel); border: 1px dashed #374151; border-radius: 10px; padding: 16px; }
+    .drop-box label { display: block; font-size: 12px; font-weight: 700; color: var(--cyan); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.06em; }
+    textarea { width: 100%; height: 110px; background: #060911; border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 10px; font-size: 12px; font-family: ui-monospace, monospace; }
+    .actions { display: flex; gap: 10px; margin-bottom: 18px; }
+    button { background: var(--cyan); color: #041019; border: none; padding: 10px 18px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 13px; }
+    button.sec { background: #1f2937; color: var(--text); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    .card .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+    .card .v { font-size: 24px; font-weight: 700; margin-top: 6px; }
+    table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--border); font-size: 13px; }
+    th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); background: #0d1320; }
+    .badge { font-weight: 700; font-size: 11px; padding: 3px 8px; border-radius: 999px; }
+    .ok { background: rgba(16,185,129,0.15); color: var(--emerald); }
+    .miss { background: rgba(244,63,94,0.15); color: var(--rose); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>🧾 Stripe Payout &amp; Wire CSV Reconciler</h1>
+        <div class="sub">100% Client-Side, Zero-Backend Reconciliation — Your Financial CSVs Never Leave Your Browser</div>
+      </div>
+      <span class="pill">LOCAL-ONLY // ZERO UPLOAD</span>
+    </header>
+
+    <div class="drop-grid">
+      <div class="drop-box">
+        <label for="stripe-csv">1. Stripe Payouts CSV (id, amount, date)</label>
+        <textarea id="stripe-csv">po_101,4250.00,2026-12-20
+po_102,1890.50,2026-12-22
+po_103,760.00,2026-12-24</textarea>
+      </div>
+      <div class="drop-box">
+        <label for="bank-csv">2. Bank Wire CSV (ref, amount, date)</label>
+        <textarea id="bank-csv">STRIPE po_101,4250.00,2026-12-21
+STRIPE po_102,1890.50,2026-12-23</textarea>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button id="btn-run">Reconcile CSVs</button>
+    </div>
+
+    <div class="grid">
+      <div class="card"><div class="k">Total Payouts</div><div class="v mono" id="m-total">3</div></div>
+      <div class="card"><div class="k">Matched</div><div class="v mono" style="color:var(--emerald)" id="m-match">2</div></div>
+      <div class="card"><div class="k">Unmatched / In-Transit</div><div class="v mono" style="color:var(--rose)" id="m-miss">1</div></div>
+    </div>
+
+    <table>
+      <thead>
+        <tr><th>Payout ID</th><th>Amount</th><th>Stripe Date</th><th>Bank Match</th><th>Status</th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+  <script>
+    function parseLines(txt) {
+      return txt.trim().split(/\r?\n/).filter(Boolean).map(l => l.split(",").map(s => s.trim()));
+    }
+    function reconcile() {
+      const stripe = parseLines(document.getElementById("stripe-csv").value);
+      const bank = parseLines(document.getElementById("bank-csv").value);
+      let matched = 0;
+      const tbody = document.getElementById("rows");
+      tbody.innerHTML = "";
+      stripe.forEach(([id, amt, date]) => {
+        const hit = bank.find(([ref, bAmt]) => ref.includes(id) && Number(bAmt) === Number(amt));
+        if (hit) matched++;
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td class="mono">${id}</td><td class="mono">$${Number(amt).toFixed(2)}</td><td class="mono">${date}</td><td class="mono">${hit ? hit[0] + " (" + hit[2] + ")" : "—"}</td><td><span class="badge ${hit ? "ok" : "miss"}">${hit ? "MATCHED" : "UNMATCHED"}</span></td>`;
+        tbody.appendChild(tr);
+      });
+      document.getElementById("m-total").textContent = stripe.length;
+      document.getElementById("m-match").textContent = matched;
+      document.getElementById("m-miss").textContent = stripe.length - matched;
+    }
+    document.getElementById("btn-run").addEventListener("click", reconcile);
+    reconcile();
+  </script>
+</body>
+</html>
